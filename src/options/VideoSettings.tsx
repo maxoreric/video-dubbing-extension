@@ -2,6 +2,7 @@ import { Switch } from '../components/ui/Switch'
 import { Slider } from '../components/ui/Slider'
 import { Select } from '../components/ui/Select'
 import { ExtensionConfig } from '../types/config'
+import { DEFAULT_DUBBING_OPTIONS } from '../content/video/dubbing/types'
 
 interface VideoSettingsProps {
     config: ExtensionConfig
@@ -122,6 +123,44 @@ export default function VideoSettings({ config, onSave }: VideoSettingsProps) {
                         max={40}
                         step={1}
                         formatValue={(v) => `${v}px`}
+                    />
+                </div>
+                <div className="space-y-6">
+                    <h3 className="text-sm font-semibold text-gray-900 uppercase tracking-wider">配音设置</h3>
+
+                    <Switch
+                        checked={config.dubbing?.enabled ?? DEFAULT_DUBBING_OPTIONS.enabled}
+                        onChange={(checked) => onSave({
+                            ...config,
+                            dubbing: { ...(config.dubbing || DEFAULT_DUBBING_OPTIONS), enabled: checked }
+                        })}
+                        label="启用语音配音"
+                    />
+
+                    <Select
+                        label="合成引擎"
+                        value={config.dubbing?.engine ?? DEFAULT_DUBBING_OPTIONS.engine}
+                        onChange={(val) => onSave({
+                            ...config,
+                            dubbing: { ...(config.dubbing || DEFAULT_DUBBING_OPTIONS), engine: val as any }
+                        })}
+                        options={[
+                            { value: 'browser', label: '浏览器原生 (Web Speech)' },
+                            { value: 'piper', label: 'Piper TTS (本地离线)' },
+                        ]}
+                    />
+
+                    <Slider
+                        label="原声音量 (闪避)"
+                        value={config.dubbing?.originalVolumeLevel ?? DEFAULT_DUBBING_OPTIONS.originalVolumeLevel}
+                        onChange={(val) => onSave({
+                            ...config,
+                            dubbing: { ...(config.dubbing || DEFAULT_DUBBING_OPTIONS), originalVolumeLevel: val }
+                        })}
+                        min={0}
+                        max={1}
+                        step={0.1}
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
                     />
                 </div>
             </div>

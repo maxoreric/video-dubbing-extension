@@ -1,6 +1,4 @@
-/**
- * Configuration types for the extension
- */
+import { DubbingOptions, DEFAULT_DUBBING_OPTIONS } from '../content/video/dubbing/types'
 
 export interface ExtensionConfig {
     enabled: boolean
@@ -9,6 +7,7 @@ export interface ExtensionConfig {
     translationService: TranslationServiceConfig
     displayStyle: DisplayStyle
     videoSubtitle: VideoSubtitleConfig
+    dubbing: DubbingOptions
     siteRules: SiteRule[]
 }
 
@@ -53,5 +52,6 @@ export const DEFAULT_CONFIG: ExtensionConfig = {
         color: '#FFFFFF',
         backgroundColor: '#000000',
     },
+    dubbing: DEFAULT_DUBBING_OPTIONS,
     siteRules: [],
 }

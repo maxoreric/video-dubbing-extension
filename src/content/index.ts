@@ -65,6 +65,14 @@ async function init(): Promise<void> {
 
     // Initialize video hook (YouTube/Bilibili)
     videoHook = initVideoHook()
+
+    // Expose videoHook globally for console testing
+    if (videoHook) {
+        (window as any).__imtVideoHook = videoHook
+        console.log('[Immersive Translate] Video hook exposed as window.__imtVideoHook')
+        console.log('[Immersive Translate] To enable dubbing, run: window.__imtVideoHook.enableDubbing()')
+    }
+
     console.log('[Immersive Translate] Video hook initialized:', videoHook)
 
     // Setup message listener
@@ -97,6 +105,20 @@ function setupMessageListener(): void {
                     removeAllTranslations()
                     translatedBlocks = new WeakSet()
                     sendResponse({ success: true })
+                    break
+
+                case 'TOGGLE_DUBBING':
+                    if (videoHook && 'enableDubbing' in videoHook) {
+                        const ytHook = videoHook as any
+                        if (ytHook.isDubbingEnabled?.()) {
+                            ytHook.disableDubbing()
+                        } else {
+                            ytHook.enableDubbing()
+                        }
+                        sendResponse({ success: true })
+                    } else {
+                        sendResponse({ success: false, error: 'Video hook not available' })
+                    }
                     break
             }
         }

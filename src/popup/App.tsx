@@ -50,6 +50,24 @@ export default function App() {
         await sendMessage({ action: 'SAVE_CONFIG', data: updated })
     }
 
+    async function handleConfigChange(updates: Partial<ExtensionConfig>) {
+        const updated = {
+            ...config,
+            ...updates
+        }
+        setConfig(updated)
+        await sendMessage({ action: 'SAVE_CONFIG', data: updated })
+    }
+
+    async function handleDubbingChange(updates: Partial<any>) {
+        const updated = {
+            ...config,
+            dubbing: { ...(config.dubbing || {}), ...updates }
+        }
+        setConfig(updated)
+        await sendMessage({ action: 'SAVE_CONFIG', data: updated })
+    }
+
     async function handleServiceChange(type: string) {
         const updated = {
             ...config,
@@ -80,6 +98,17 @@ export default function App() {
             console.error(e)
         } finally {
             setTimeout(() => setTranslating(false), 1000)
+        }
+    }
+
+    async function handleToggleDubbing() {
+        try {
+            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+            if (tab?.id) {
+                chrome.tabs.sendMessage(tab.id, { action: 'TOGGLE_DUBBING' })
+            }
+        } catch (e) {
+            console.error('Failed to toggle dubbing:', e)
         }
     }
 
@@ -162,7 +191,7 @@ export default function App() {
                             支持 YouTube, Bilibili 双语字幕实时翻译
                         </p>
 
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between mb-3">
                             <span className="text-xs font-medium text-gray-300">
                                 {config.videoSubtitle?.enabled ? '已开启' : '已关闭'}
                             </span>
@@ -174,6 +203,16 @@ export default function App() {
                                 />
                             </div>
                         </div>
+
+                        {/* Dubbing Toggle Button */}
+                        <button
+                            onClick={handleToggleDubbing}
+                            disabled={!config.videoSubtitle?.enabled}
+                            className="w-full py-2 bg-primary-500/20 hover:bg-primary-500/30 text-primary-300 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium rounded-lg transition-colors flex items-center justify-center space-x-2 border border-primary-500/30"
+                        >
+                            <Icons.Volume className="w-3.5 h-3.5" />
+                            <span>语音配音</span>
+                        </button>
                     </div>
                 </div>
                 {/* PDF Reader Entry */}
@@ -194,15 +233,47 @@ export default function App() {
                 </button>
             </div>
 
-            {/* Footer with Service Select */}
-            <div className="px-5 py-3 border-t border-gray-200 bg-gray-50">
-                <div className="mb-1 text-xs text-gray-500 font-medium ml-1">当前翻译服务</div>
-                <Select
-                    value={config.translationService.type}
-                    onChange={handleServiceChange}
-                    options={SERVICE_OPTIONS}
-                    className="w-full text-xs"
-                />
+            {/* Footer with Configuration Controls */}
+            <div className="px-5 py-3 border-t border-gray-200 bg-gray-50 space-y-3">
+
+                <div className="grid grid-cols-2 gap-3">
+                    <div>
+                        <div className="mb-1 text-xs text-gray-500 font-medium ml-1">目标语言</div>
+                        <Select
+                            value={config.targetLang}
+                            onChange={(val) => handleConfigChange({ targetLang: val })}
+                            options={[
+                                { value: 'zh-CN', label: '简体中文' },
+                                { value: 'en', label: 'English' },
+                                { value: 'ja', label: '日本語' },
+                                { value: 'ko', label: '한국어' }
+                            ]}
+                            className="w-full text-xs"
+                        />
+                    </div>
+                    <div>
+                        <div className="mb-1 text-xs text-gray-500 font-medium ml-1">配音引擎</div>
+                        <Select
+                            value={config.dubbing?.engine || 'browser'}
+                            onChange={(val) => handleDubbingChange({ engine: val as any })}
+                            options={[
+                                { value: 'browser', label: 'Web Speech' },
+                                { value: 'piper', label: 'Piper TTS' }
+                            ]}
+                            className="w-full text-xs"
+                        />
+                    </div>
+                </div>
+
+                <div>
+                    <div className="mb-1 text-xs text-gray-500 font-medium ml-1">翻译服务</div>
+                    <Select
+                        value={config.translationService.type}
+                        onChange={handleServiceChange}
+                        options={SERVICE_OPTIONS}
+                        className="w-full text-xs"
+                    />
+                </div>
             </div>
         </div>
     )

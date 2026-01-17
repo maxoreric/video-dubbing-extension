@@ -13,6 +13,7 @@ export type MessageAction =
     | 'TRANSLATE_PAGE'   // Trigger page translation
     | 'TOGGLE_TRANSLATION'  // Show/hide translations
     | 'RESTORE_PAGE'     // Remove all translations
+    | 'TOGGLE_DUBBING'   // Enable/disable voice dubbing
 
 export interface MessagePayload {
     action: MessageAction

@@ -7,6 +7,9 @@
 import { SubtitleOverlay, SubtitleCue } from './overlay'
 import { parseSubtitles } from './parsers'
 import { MessagePayload, MessageResponse } from '@/types/messages'
+import { SyncController } from './dubbing'
+import { getConfig } from '@/lib/storage'
+import { DEFAULT_DUBBING_OPTIONS } from './dubbing/types'
 
 const IMT_SUBTITLE_INJECT = 'imt-subtitle-inject'
 
@@ -17,6 +20,10 @@ export class YouTubeSubtitleHook {
     private cues: SubtitleCue[] = []
     private observer: MutationObserver | null = null
     private isListening = false
+
+    // Dubbing support
+    private dubbingController: SyncController | null = null
+    private dubbingEnabled = false
 
     constructor() {
         this.overlay = new SubtitleOverlay()
@@ -79,6 +86,9 @@ export class YouTubeSubtitleHook {
         this.overlay.setCues(this.cues)
         this.showToast(`${this.cues.length} subtitles loaded`)
         this.translateSubtitles()
+
+        // Initialize dubbing if video is ready
+        this.initDubbing()
     }
 
     /**
@@ -98,19 +108,65 @@ export class YouTubeSubtitleHook {
     /**
      * Wait for video element to appear
      */
+    /**
+     * Wait for video element to appear
+     */
     private waitForVideo(): void {
         const checkVideo = () => {
-            const video = document.querySelector('video.html5-main-video') as HTMLVideoElement
-            if (video && video !== this.videoElement) {
-                this.videoElement = video
-                this.onVideoFound()
+            const allVideos = Array.from(document.querySelectorAll('video'))
+            if (allVideos.length === 0) return
+
+            // Sort videos by priority:
+            // 1. Is playing (!paused && currentTime > 0)
+            // 2. Has specific class (html5-main-video)
+            // 3. Size (area)
+            const sortedVideos = allVideos.sort((a, b) => {
+                const aIsPlaying = !a.paused && a.currentTime > 0
+                const bIsPlaying = !b.paused && b.currentTime > 0
+                if (aIsPlaying !== bIsPlaying) return bIsPlaying ? 1 : -1
+
+                const aHasClass = a.classList.contains('html5-main-video')
+                const bHasClass = b.classList.contains('html5-main-video')
+                if (aHasClass !== bHasClass) return bHasClass ? 1 : -1
+
+                const aArea = a.offsetWidth * a.offsetHeight
+                const bArea = b.offsetWidth * b.offsetHeight
+                return bArea - aArea
+            })
+
+            const bestVideo = sortedVideos[0] as HTMLVideoElement
+
+            // Heuristic to avoid generic background videos or tiny previews
+            if (bestVideo && bestVideo.offsetWidth > 100 && bestVideo.offsetHeight > 100) {
+                if (bestVideo !== this.videoElement) {
+                    console.log('[YouTube Hook] Found new video element:', bestVideo)
+                    this.videoElement = bestVideo
+                    this.onVideoFound()
+                }
             }
         }
 
         checkVideo()
 
-        this.observer = new MutationObserver(checkVideo)
+        // Use efficient MutationObserver
+        this.observer = new MutationObserver((mutations) => {
+            let shouldCheck = false
+            for (const mutation of mutations) {
+                if (mutation.type === 'childList') {
+                    shouldCheck = true
+                    break
+                }
+            }
+            if (shouldCheck) checkVideo()
+        })
+
         this.observer.observe(document.body, { childList: true, subtree: true })
+
+        // Polling ensuring we catch state changes (like play/pause) that affect priority
+        // Using 2s interval to be less aggressive than 1s, but sufficient
+        setInterval(() => {
+            checkVideo()
+        }, 2000)
     }
 
     /**
@@ -177,6 +233,9 @@ export class YouTubeSubtitleHook {
         let failureCount = 0
         let lastError = ''
 
+        const config = await getConfig()
+        const targetLang = config.targetLang || 'zh-CN'
+
         for (let i = 0; i < this.cues.length; i += BATCH_SIZE) {
             const batch = this.cues.slice(i, i + BATCH_SIZE)
             const texts = batch.map(cue => cue.text)
@@ -187,13 +246,17 @@ export class YouTubeSubtitleHook {
                     data: {
                         texts,
                         sourceLang: 'auto',
-                        targetLang: 'zh-CN',
+                        targetLang: targetLang,
                     },
                 })
 
                 if (response.success && Array.isArray(response.data)) {
                     response.data.forEach((translation, idx) => {
-                        translations.set(i + idx, translation)
+                        const cueIndex = i + idx
+                        translations.set(cueIndex, translation)
+
+                        // Update dubbing controller if active
+                        this.dubbingController?.updateCueTranslation(cueIndex, translation)
                     })
                 } else {
                     console.warn('[YouTube Hook] Batch translation error:', response.error)
@@ -251,11 +314,80 @@ export class YouTubeSubtitleHook {
     }
 
     /**
+     * Initialize dubbing controller
+     */
+    private async initDubbing(): Promise<void> {
+        if (!this.videoElement || this.cues.length === 0) {
+            return
+        }
+
+        // Cleanup existing controller
+        if (this.dubbingController) {
+            this.dubbingController.destroy()
+        }
+
+        // Load config
+        const config = await getConfig()
+        const dubbingOptions = config.dubbing || DEFAULT_DUBBING_OPTIONS
+
+        // Create new controller
+        this.dubbingController = new SyncController(this.videoElement, {
+            ...dubbingOptions,
+            // Override with local state if managed, but here allow config to drive defaults
+            // If runtime toggle overrides config enabled, we should handle that.
+            // But dubbingEnabled is local state.
+            enabled: this.dubbingEnabled
+        })
+
+        // Set cues for dubbing (will use translation when available)
+        this.dubbingController.setCues(this.cues)
+
+        console.log('[YouTube Hook] Dubbing controller initialized', dubbingOptions)
+    }
+
+    /**
+     * Enable dubbing playback
+     */
+    enableDubbing(): void {
+        this.dubbingEnabled = true
+
+        if (this.dubbingController) {
+            this.dubbingController.start()
+            this.showToast('Dubbing enabled')
+        } else if (this.videoElement && this.cues.length > 0) {
+            this.initDubbing()
+            // initDubbing creates the controller, use non-null assertion
+            this.dubbingController!.start()
+            this.showToast('Dubbing enabled')
+        }
+    }
+
+    /**
+     * Disable dubbing playback
+     */
+    disableDubbing(): void {
+        this.dubbingEnabled = false
+
+        if (this.dubbingController) {
+            this.dubbingController.stop()
+            this.showToast('Dubbing disabled')
+        }
+    }
+
+    /**
+     * Check if dubbing is active
+     */
+    isDubbingEnabled(): boolean {
+        return this.dubbingEnabled && (this.dubbingController?.isActive() ?? false)
+    }
+
+    /**
      * Cleanup
      */
     destroy(): void {
         this.observer?.disconnect()
         this.overlay.destroy()
+        this.dubbingController?.destroy()
     }
 }
 

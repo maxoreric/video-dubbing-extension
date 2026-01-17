@@ -8,33 +8,7 @@ import { BilibiliSubtitleHook, isBilibiliPage } from './bilibili'
 
 export type VideoHook = YouTubeSubtitleHook | BilibiliSubtitleHook | null
 
-// Inject script content (will be bundled inline by build system)
-// For now, we inject it dynamically
-const INJECT_SCRIPT_ID = 'immersive-translate-subtitle-inject'
-
-/**
- * Inject the hook script into page context (Main World)
- */
-function injectScript(): void {
-    // Check if already injected
-    if (document.getElementById(INJECT_SCRIPT_ID)) {
-        return
-    }
-
-    // Get the inject script URL from extension resources
-    const scriptUrl = chrome.runtime.getURL('content/video/inject.js')
-
-    const script = document.createElement('script')
-    script.id = INJECT_SCRIPT_ID
-    script.src = scriptUrl
-    script.type = 'module'
-
-    // Insert at document start for early hook
-    const target = document.head || document.documentElement
-    target.insertBefore(script, target.firstChild)
-
-    console.log('[Video] Inject script loaded')
-}
+// injectScript removed as it is handled by manifest.json content_scripts configuration
 
 /**
  * Check if current page needs video subtitle support
@@ -52,8 +26,7 @@ export function initVideoHook(): VideoHook {
         return null
     }
 
-    // Inject script for XHR/Fetch hooks
-    injectScript()
+    // Script injection is handled by manifest.json (World: MAIN)
 
     if (isYouTubePage()) {
         console.log('[Video] Initializing YouTube hook')
